@@ -1,0 +1,13 @@
+[package]
+name = "vault-transform-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared vault-proxy transformation vocabulary, generated from vault_transform.proto"
+
+[dependencies]
+prost.workspace = true
+hyperswitch_masking.workspace = true
+
+[build-dependencies]
+prost-build.workspace = true

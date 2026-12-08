@@ -1,0 +1,114 @@
+// Copyright (c) Juspay Technologies. All rights reserved.
+//
+// Package: hyperswitch.vault_transform.v1
+// File: vault_transform.proto
+//
+// Overview:
+//   The vocabulary for vault-proxy transformations: the ordered steps the
+//   Hyperswitch vault proxy runs on a request body *after* it substitutes the
+//   real vault data (card number, CVC, expiry) into placeholders such as
+//   `{{$card_number}}`. A connector that cannot encrypt or sign a request
+//   itself — because it only holds placeholders, not the real card data —
+//   declares these steps and lets the proxy run them.
+//
+//   This proto is the single source of truth for that vocabulary. Prism (UCS)
+//   produces a ProxyTransformation; the injector / vault proxy consumes and
+//   executes it. Previously each side carried its own hand-written Rust copy of
+//   these types plus a mapping between them; generating both from this file
+//   removes the duplication and keeps the two sides from drifting.
+//
+// Step ordering (enforced by the executor, not the type):
+//   zero or more Encrypt steps, then exactly one Serialize step, then zero or
+//   more Sign steps. Serialize fixes the body bytes that Sign then signs.
+//
+// Secrets:
+//   `key` fields carry cryptographic material and are typed as SecretString so
+//   a consumer can map them onto a masking wrapper at codegen time (see
+//   build.rs: extern_path .hyperswitch.vault_transform.v1.SecretString ->
+//   masking Secret<String>), keeping bare keys out of logs by construction.
+
+syntax = "proto3";
+
+package hyperswitch.vault_transform.v1;
+
+// The steps the vault proxy runs on the body, in order.
+message ProxyTransformation {
+  repeated ProxyTransformInstruction steps = 1;
+}
+
+// A single step. Exactly one variant is set.
+message ProxyTransformInstruction {
+  oneof instruction {
+    EncryptStep encrypt = 1;
+    SerializeStep serialize = 2;
+    SignStep sign = 3;
+  }
+}
+
+// Encrypt the string field at JSON Pointer `field` with `key`, then replace it
+// with the encoded ciphertext. `key` is a base64-encoded DER SubjectPublicKeyInfo
+// public key.
+message EncryptStep {
+  string field = 1;                 // RFC 6901 JSON Pointer into the body.
+  ProxyEncryptScheme scheme = 2;
+  SecretString key = 3;
+  ProxyEncoding encoding = 4;        // How the ciphertext is encoded back into the field.
+}
+
+// Serialize the (now-substituted, possibly-encrypted) body to the bytes that
+// are signed and sent. Exactly one Serialize step runs, after Encrypt and
+// before Sign.
+message SerializeStep {
+  ProxySerializeFormat format = 1;
+}
+
+// Sign the `message` parts concatenated in order and write the encoded
+// signature to `header`. `header` must not already be present on the request.
+message SignStep {
+  repeated ProxyMessagePart message = 1;
+  ProxySignScheme scheme = 2;
+  SecretString key = 3;
+  ProxyEncoding encoding = 4;        // How the signature is encoded into the header.
+  string header = 5;                // Target header name, e.g. "Authorization".
+}
+
+// One part of the message to be signed. Exactly one variant is set.
+message ProxyMessagePart {
+  oneof part {
+    string header = 1;              // Value of the named request header.
+    Body body = 2;                  // The serialized body bytes.
+  }
+}
+
+// Marker for the serialized body as a message part (proto3 oneof cannot hold a
+// bare scalar with no payload cleanly, so the body part is an empty message).
+message Body {}
+
+// A string carrying secret material. A consumer maps this onto its own masking
+// wrapper at codegen time; on the wire it is a plain string.
+message SecretString {
+  string value = 1;
+}
+
+// Keep enums closed and shared: a new scheme is added here, not invented per
+// connector. `_UNSPECIFIED = 0` is the proto3 default and is never a valid
+// instruction — the executor rejects it.
+enum ProxyEncryptScheme {
+  PROXY_ENCRYPT_SCHEME_UNSPECIFIED = 0;
+  RSA_OAEP_SHA256 = 1;
+}
+
+enum ProxySignScheme {
+  PROXY_SIGN_SCHEME_UNSPECIFIED = 0;
+  HMAC_SHA256 = 1;
+}
+
+enum ProxySerializeFormat {
+  PROXY_SERIALIZE_FORMAT_UNSPECIFIED = 0;
+  JSON = 1;
+}
+
+enum ProxyEncoding {
+  PROXY_ENCODING_UNSPECIFIED = 0;
+  BASE64 = 1;
+}

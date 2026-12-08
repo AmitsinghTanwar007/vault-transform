@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vault-transform-proto",
+    "crates/hyperswitch-vault-proxy",
+    "crates/vgs-proxy",
+]
+
+# One crate per proxy (see README): each proxy crate is a workspace member that
+# depends only on the shared proto-types crate, so the proxies compile in
+# parallel and editing one never rebuilds the others.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+# Shared transformation vocabulary, generated from proto/vault_transform.proto.
+vault-transform-proto = { path = "crates/vault-transform-proto" }
+
+prost = "0.14"
+prost-build = "0.14"
+
+# Masking: the proto `SecretString` is mapped onto `Secret<String>` so key
+# material is never a bare String downstream. Pinned to the same source UCS
+# uses, so the `Secret` type is identical across the boundary.
+hyperswitch_masking = { git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6", default-features = false, features = [
+    "alloc",
+    "serde",
+    # Provides `impl prost::Message for Secret<T>`, which the generated types
+    # need because build.rs maps the proto `SecretString` onto `Secret<String>`.
+    "proto_tonic",
+] }

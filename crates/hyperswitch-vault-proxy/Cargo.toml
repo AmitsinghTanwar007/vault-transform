@@ -1,0 +1,10 @@
+[package]
+name = "hyperswitch-vault-proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Builds vault-proxy transformations for the Hyperswitch vault proxy"
+
+[dependencies]
+vault-transform-proto.workspace = true
+hyperswitch_masking.workspace = true
